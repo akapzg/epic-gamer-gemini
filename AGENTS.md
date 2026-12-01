@@ -77,9 +77,9 @@
   4. `for url in urls:` 循环体内必须保持单游戏 `try...except` 隔离，单款游戏异常绝不能中断后续周免游戏的领取。
 
 ### 红线 6：`settings.py` 中的 Gemini 与 hCaptcha 猴子补丁不可删除
-- `settings._apply_gemini_proxy_patch()` 解决了五大底层兼容性问题：
-  1. **中转地址注入**：劫持 `genai.Client.__init__`，自动剥离末尾 `/v1` 并注入 `GEMINI_BASE_URL`；
-  2. **多图上传 400 修复**：劫持 `AsyncFiles.upload` 与 `AsyncModels.generate_content`，用 `uuid4` 内存缓存将图片转为 `Part.from_bytes` 内联 Base64 发送，并移除 `media_resolution=HIGH` 写死属性；
+- 默认模型与接口为 **`gemini-4-neon`** + 官方 **`https://generativelanguage.googleapis.com`**，`GEMINI_THINKING_LEVEL` 默认 `MEDIUM`；`settings._apply_gemini_proxy_patch()` 解决了底层兼容性问题：
+  1. **API 地址注入**：劫持 `genai.Client.__init__`，自动剥离末尾 `/v1` 并注入 `GEMINI_BASE_URL`（同时兼容官方地址与中转地址）；
+  2. **多图上传 400 与 Gemini 4 参数适配**：劫持 `AsyncFiles.upload` 与 `AsyncModels.generate_content`，用 `uuid4` 内存缓存将图片转为 `Part.from_bytes` 内联 Base64 发送，移除 `media_resolution=HIGH` 写死属性，并剥离 Gemini 4 已废弃的 `thinking_budget`、统一注入 `thinking_level`（默认 `MEDIUM`，由 `GEMINI_THINKING_LEVEL` 控制）；
   3. **多层嵌套 Frame 穿透**：Epic 结算窗的 hCaptcha 嵌套在 `#webPurchaseContainer` iframe 内部，支持最多 6 层递归与 `page.frames` 全遍历（兼容 `assets.hcaptcha.com`）；
   4. **`/checkcaptcha/` 空回包容错 (`v1.1.16` ~ `v1.1.17`)**：当响应体为空或校验后挑战 Frame 已消失时，构造 `CaptchaResponse(**{"pass": True, ...})`（注意 `pass` 是 Python 关键字，必须用字典解包触发 Pydantic alias）并立即判定通过；
   5. **空队列快速降级**：`_captcha_payload_queue` 为空时最多等待 2.0 秒即转入视觉截图识别，避免漏包时干等 30 秒。

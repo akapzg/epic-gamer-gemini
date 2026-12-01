@@ -23,8 +23,8 @@ SCREENSHOTS_DIR = VOLUMES_DIR.joinpath("screenshots")
 RECORD_DIR = VOLUMES_DIR.joinpath("record")
 HCAPTCHA_DIR = VOLUMES_DIR.joinpath("hcaptcha")
 
-# 获取用户设置的 Master 模型名，默认使用 gemini-2.5-pro
-_MASTER_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-pro")
+# 获取用户设置的 Master 模型名，默认使用 gemini-4-neon
+_MASTER_MODEL = os.getenv("GEMINI_MODEL") or "gemini-4-neon"
 
 # === 配置类定义 ===
 class EpicSettings(AgentConfig):
@@ -32,10 +32,14 @@ class EpicSettings(AgentConfig):
 
     # [核心修正：尊重环境变量设置，默认回退到 Master 模型]
     GEMINI_MODEL: str = Field(default=_MASTER_MODEL, description="Master 模型 ID")
-    CHALLENGE_CLASSIFIER_MODEL: str = Field(default_factory=lambda: os.getenv("CHALLENGE_CLASSIFIER_MODEL", _MASTER_MODEL))
-    IMAGE_CLASSIFIER_MODEL: str = Field(default_factory=lambda: os.getenv("IMAGE_CLASSIFIER_MODEL", _MASTER_MODEL))
-    SPATIAL_POINT_REASONER_MODEL: str = Field(default_factory=lambda: os.getenv("SPATIAL_POINT_REASONER_MODEL", _MASTER_MODEL))
-    SPATIAL_PATH_REASONER_MODEL: str = Field(default_factory=lambda: os.getenv("SPATIAL_PATH_REASONER_MODEL", _MASTER_MODEL))
+    CHALLENGE_CLASSIFIER_MODEL: str = Field(default_factory=lambda: os.getenv("CHALLENGE_CLASSIFIER_MODEL") or _MASTER_MODEL)
+    IMAGE_CLASSIFIER_MODEL: str = Field(default_factory=lambda: os.getenv("IMAGE_CLASSIFIER_MODEL") or _MASTER_MODEL)
+    SPATIAL_POINT_REASONER_MODEL: str = Field(default_factory=lambda: os.getenv("SPATIAL_POINT_REASONER_MODEL") or _MASTER_MODEL)
+    SPATIAL_PATH_REASONER_MODEL: str = Field(default_factory=lambda: os.getenv("SPATIAL_PATH_REASONER_MODEL") or _MASTER_MODEL)
+    GEMINI_THINKING_LEVEL: str = Field(
+        default_factory=lambda: (os.getenv("GEMINI_THINKING_LEVEL") or "MEDIUM").strip().upper(),
+        description="Gemini 4 思考等级 (LOW/MEDIUM/HIGH/XHIGH)",
+    )
 
     # [基础配置]
     GEMINI_API_KEY: SecretStr | None = Field(
@@ -44,8 +48,8 @@ class EpicSettings(AgentConfig):
     )
     
     GEMINI_BASE_URL: str = Field(
-        default=os.getenv("GEMINI_BASE_URL", "https://xxx.com"),
-        description="中转地址",
+        default_factory=lambda: os.getenv("GEMINI_BASE_URL") or "https://generativelanguage.googleapis.com",
+        description="API 地址（默认 Google AI Studio 官方地址，也可填中转地址）",
     )
     
     EPIC_EMAIL: str = Field(default_factory=lambda: os.getenv("EPIC_EMAIL"))
@@ -100,11 +104,14 @@ def _apply_gemini_proxy_patch():
 
             kwargs['api_key'] = api_key
 
-            base_url = settings.GEMINI_BASE_URL.rstrip('/')
+            base_url = (settings.GEMINI_BASE_URL or "").rstrip('/')
             if base_url.endswith('/v1'): base_url = base_url[:-3]
 
-            kwargs['http_options'] = types.HttpOptions(base_url=base_url)
-            logger.info(f"已同步模型变量 | 当前生效 ID: {settings.GEMINI_MODEL} | 地址: {base_url}")
+            if base_url:
+                kwargs['http_options'] = types.HttpOptions(base_url=base_url)
+            logger.info(
+                f"已同步模型变量 | 当前生效 ID: {settings.GEMINI_MODEL} | 思考等级: {settings.GEMINI_THINKING_LEVEL} | 地址: {base_url or 'default'}"
+            )
             orig_init(self, *args, **kwargs)
 
         genai.Client.__init__ = new_init
@@ -133,15 +140,54 @@ def _apply_gemini_proxy_patch():
             file_cache[file_id] = content
             return types.File(name=file_id, uri=file_id, mime_type="image/png")
 
+        _VALID_THINKING_LEVELS = {"LOW", "MEDIUM", "HIGH", "XHIGH"}
+
+        def _build_thinking_config(include_thoughts=None):
+            """Construct Gemini 4 ThinkingConfig using thinking_level (without deprecated thinking_budget)."""
+            raw_level = (settings.GEMINI_THINKING_LEVEL or "MEDIUM").strip().upper()
+            if raw_level not in _VALID_THINKING_LEVELS:
+                logger.warning(f"无效的 GEMINI_THINKING_LEVEL={raw_level!r}，回退为 MEDIUM")
+                raw_level = "MEDIUM"
+
+            level_val = getattr(types.ThinkingLevel, raw_level, raw_level) if hasattr(types, "ThinkingLevel") else raw_level
+            tc_kwargs = {"thinking_level": level_val}
+            if include_thoughts is not None:
+                tc_kwargs["include_thoughts"] = include_thoughts
+
+            try:
+                return types.ThinkingConfig(**tc_kwargs)
+            except Exception as tc_err:
+                logger.debug(f"ThinkingConfig({raw_level}) 构建回退至 HIGH: {tc_err}")
+                fallback_val = getattr(types.ThinkingLevel, "HIGH", "HIGH") if hasattr(types, "ThinkingLevel") else "HIGH"
+                tc_kwargs["thinking_level"] = fallback_val
+                return types.ThinkingConfig(**tc_kwargs)
+
         orig_generate = genai.models.AsyncModels.generate_content
         async def patched_generate(self_models, model, contents, **kwargs):
-            # 清除多图时写死的 HIGH 分辨率，防止 400 报错
-            if 'config' in kwargs and kwargs['config'] is not None:
-                if hasattr(kwargs['config'], 'media_resolution'):
+            cfg = kwargs.get('config')
+            if cfg is None:
+                kwargs['config'] = types.GenerateContentConfig(thinking_config=_build_thinking_config())
+            elif isinstance(cfg, dict):
+                cfg = dict(cfg)
+                cfg.pop('media_resolution', None)
+                existing_tc = cfg.get('thinking_config')
+                inc_thoughts = existing_tc.get('include_thoughts') if isinstance(existing_tc, dict) else getattr(existing_tc, 'include_thoughts', None)
+                cfg['thinking_config'] = _build_thinking_config(include_thoughts=inc_thoughts)
+                kwargs['config'] = cfg
+            else:
+                # 清除多图时写死的 HIGH 分辨率，防止 400 报错
+                if hasattr(cfg, 'media_resolution'):
                     try:
-                        delattr(kwargs['config'], 'media_resolution')
+                        delattr(cfg, 'media_resolution')
                     except AttributeError:
-                        kwargs['config'].media_resolution = None
+                        cfg.media_resolution = None
+                # 清除 Gemini 4 已废弃的 thinking_budget，统一切换为 thinking_level
+                existing_tc = getattr(cfg, 'thinking_config', None)
+                inc_thoughts = getattr(existing_tc, 'include_thoughts', None) if existing_tc is not None else None
+                try:
+                    cfg.thinking_config = _build_thinking_config(include_thoughts=inc_thoughts)
+                except AttributeError:
+                    pass
 
             normalized = _local_to_list(contents)
 
@@ -388,7 +434,7 @@ def _apply_gemini_proxy_patch():
             logger.warning(f"未能挂载 hcaptcha-challenger 增强补丁: {arm_err}")
 
         _patch_applied = True
-        logger.info("补丁成功挂载：中转地址注入 + 多图写保护 + Base64 内联已就绪")
+        logger.info("补丁成功挂载：API 地址注入 + Gemini 4 thinking_level 适配 + 多图写保护 + Base64 内联已就绪")
 
     except Exception as e:
         logger.error(f"补丁框架启动失败: {e}")
