@@ -4,9 +4,9 @@
 ### (Gemini Enhanced Edition)
 
 <img src="https://img.shields.io/static/v1?message=Python%203.12&color=3776AB&style=for-the-badge&logo=python&label=Build">
-<img src="https://img.shields.io/static/v1?message=Gemini%20Flash&color=4285F4&style=for-the-badge&logo=google&label=AI%20Model">
-<img src="https://img.shields.io/github/license/10000ge10000/epic-awesome-gamer?style=for-the-badge&color=orange">
-<img src="https://img.shields.io/github/actions/workflow/status/10000ge10000/epic-awesome-gamer/ci.yaml?label=Auto%20Claim&style=for-the-badge&color=2ea44f">
+<img src="https://img.shields.io/static/v1?message=Gemini%204&color=4285F4&style=for-the-badge&logo=google&label=AI%20Model">
+<img src="https://img.shields.io/github/license/akapzg/epic-gamer-gemini?style=for-the-badge&color=orange">
+<img src="https://img.shields.io/github/actions/workflow/status/akapzg/epic-gamer-gemini/docker-publish.yml?label=Auto%20Claim&style=for-the-badge&color=2ea44f">
 
 <p class="description">
   🍷 <b>优雅、智能、全自动</b>。<br>
@@ -29,11 +29,11 @@
 
 ## ✨ Gemini 版核心特性
 
-*   **🚀 极致兼容性补丁**：内置针对 Gemini SDK 的底层劫持，自动修正中转 API 路径。
-*   **🔔 Bark 即时推送**：支持在游戏领取成功后，通过 Bark 发送包含游戏名称的即时通知。
-*   **📸 自动化截图调试**：在领取流程的关键节点自动截取浏览器画面，方便在 Headless 模式下追踪问题。
-*   **📦 深度 Docker 优化**：使用多阶段构建，预集成 Camoufox 浏览器环境，支持一键部署到 NAS 或服务器。
-*   **🛡️ 智能弹窗处理**：自动识别并点击“设备不支持”和“内容警告”等阻塞性弹窗。
+*   **🚀 Gemini 4 官方/中转双兼容补丁**：内置 SDK 底层拦截，自动注入 `GEMINI_BASE_URL`、剥离旧版 `thinking_budget` 并统一适配 Gemini 4 `thinking_level`（默认 `MEDIUM`），支持多图 Base64 内联免 400。
+*   **🛡️ 智能鉴权与 18+ 门禁恢复**：严格校验真实登录态，支持 `Welcome back` 记住账号一键恢复、自动跳过 2FA 提醒与 18+ 年龄验证遮罩（`Sign in to confirm your age` / `Continue`）。
+*   **🔔 防风控错峰与精准 Bark 推送**：定时任务（北京时间周四 23:30、每日 12:00）自动随机错峰 `10~600` 秒；结账后严格核验商品页主按钮变为 `In Library`，仅对本次真实新入库的游戏推送 Bark，绝不误报。
+*   **📸 自动化截图与 1080p 录屏调试**：关键节点自动截图并保留完整 `.webm` 操作录像，方便 Headless 排错。
+*   **📦 深度 Docker 优化**：预集成 Camoufox 反指纹浏览器与 Xvfb，支持 `linux/amd64` 与 `linux/arm64` 一键部署。
 
 ---
 
@@ -50,16 +50,17 @@
 EPIC_EMAIL=your_email@example.com
 EPIC_PASSWORD=your_password
 
-# Gemini AI 配置
-GEMINI_API_KEY=sk-xxxxxx
-GEMINI_BASE_URL=https://api.your-provider.com
-GEMINI_MODEL=gemini-2.5-pro
+# Gemini AI 配置 (默认直连 Google AI Studio 官方接口，也可填中转地址)
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_BASE_URL=https://generativelanguage.googleapis.com
+GEMINI_MODEL=gemini-4-neon
+GEMINI_THINKING_LEVEL=MEDIUM
 
 # 推送配置
 BARK_URL=https://api.day.app/your_bark_key
 
-# (可选) 细分模型设置
-CHALLENGE_CLASSIFIER_MODEL=gemini-3-flash-preview
+# (可选) 细分模型覆盖 (未设置时默认继承 GEMINI_MODEL)
+# CHALLENGE_CLASSIFIER_MODEL=gemini-4-hydrogen
 ```
 
 ### 3. 一键部署 (最简单)
@@ -102,7 +103,7 @@ services:
 *   **截图 (`volumes/screenshots/`)**：遇到无法点击、弹窗阻挡或免结账直接成功等特殊情况时，自动拍下案发现场。
 *   **录像 (`volumes/record/`)**：保留完整的浏览器操作 `.webm` 录像（每次任务结束前会额外延迟 3 秒记录最终成功画面）。
 
-> 💡 **智能存储管理**：程序自带自动清理机制。**每次定时任务启动前**，会自动删除超过 `7 天` 的旧截图，以及超过 `30 天` 的历史录像，彻底免除服务器磁盘爆满的后顾之忧！
+> 💡 **智能存储管理**：程序自带自动清理机制。**每次定时任务启动前**，会自动删除超过 `30 天` 的旧截图，以及超过 `30 天` 的历史录像，彻底免除服务器磁盘爆满的后顾之忧！
 
 ### 数据持久化说明
 请确保挂载了本地目录至容器的 `/app/app/volumes`，它包含：
