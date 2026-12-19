@@ -1,6 +1,6 @@
 # Epic Gamer Gemini — 项目架构与工程避坑指南 (AGENTS.md)
 
-本文件为 AI 编程助手提供 `epic-gamer-gemini` 的完整上下文、架构契约与历史排障经验（覆盖 `v1.1.8` 至 `v1.1.20` 全部演进）。修改任何代码前必须严格遵守本指南中的红线约束。
+本文件为 AI 编程助手提供 `epic-gamer-gemini` 的完整上下文、架构契约与历史排障经验（覆盖 `v1.1.8` 至 `v1.1.21` 全部演进）。修改任何代码前必须严格遵守本指南中的红线约束。
 
 ---
 
@@ -110,3 +110,11 @@
    ```bash
    docker compose pull && docker compose up -d && docker compose logs -f
    ```
+
+---
+
+## 5. 云端开发交接与维护边界（Antigravity Cloud）
+
+1. **开发与生产边界**：Antigravity 云端工作区仅用于代码维护、语法编译校验与提交/打 Tag 触发 GitHub Actions 自动构建 `ghcr.io/akapzg/epic-gamer-gemini` 镜像；7×24 定时领游戏（Xvfb + Camoufox）运行在外部 Docker 服务器，无需在云端沙箱常驻运行。
+2. **稳定态护栏**：`v1.1.21` 主流程已稳定，无明确生产报错日志时，禁止主动重构登录、年龄门禁、即时结账与 `settings.py` 补丁主链路。
+3. **凭据与数据隔离**：`EPIC_EMAIL`、`EPIC_PASSWORD`、`GEMINI_API_KEY`、`BARK_URL` 及 `.gitignore` 忽略的 `private/`、`app/volumes/` 严禁入库；云端如需联调，通过项目 *Environment & Credentials* 配置环境变量。
